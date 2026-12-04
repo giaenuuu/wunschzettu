@@ -2,6 +2,7 @@
 // Same setup as smoke.mjs (BASE_URL, WZ_DB, SCREENSHOTS).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const base = process.env.BASE_URL ?? 'http://localhost:4200';
@@ -117,6 +118,51 @@ try {
   );
   assert(Math.abs(size2[0] / size2[1] - 4 / 3) < 0.02, `cropped to 4:3 (${size2})`);
   step('crop a saved picture');
+
+  // A 24 MP phone photo (iPhone 15 and newer): more pixels than the server decodes, so the browser shrinks it first.
+  const phoneJpeg = await owner.evaluate(async () => {
+    const canvas = new OffscreenCanvas(5712, 4284);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#e85';
+    ctx.fillRect(0, 0, 5712, 4284);
+    ctx.fillStyle = '#258';
+    ctx.fillRect(0, 0, 2856, 4284);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await owner.getByRole('button', { name: 'Bearbeiten' }).first().click();
+  const phone = owner.getByRole('dialog');
+  await phone.locator('input[type=file]').setInputFiles({ name: 'IMG_0001.JPG', mimeType: 'image/jpeg', buffer: Buffer.from(phoneJpeg) });
+  await phone.getByRole('button', { name: 'Speichern' }).click();
+  await phone.waitFor({ state: 'detached' });
+  const savedPhone = await owner.evaluate((id) => fetch(`/api/wishlists/${id}`).then((r) => r.json()), listId);
+  const imgPhone = savedPhone.wishes[0].images[1];
+  assert(imgPhone, 'the phone photo is stored');
+  const sizePhone = await owner.evaluate(
+    (url) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.src = url; }),
+    imgPhone.url,
+  );
+  assert(sizePhone[0] === 1600 && sizePhone[1] === 1200, `phone photo stored at 1600×1200 (${sizePhone})`);
+  step('upload a 24 MP phone photo');
+
+  // The same photo as HEIC, in a browser that can't read HEIC (Chromium): no preview, but the server reads it.
+  await owner.getByRole('button', { name: 'Bearbeiten' }).first().click();
+  const heic = owner.getByRole('dialog');
+  await heic.locator('input[type=file]').setInputFiles(fileURLToPath(new URL('../../../tests/Wunschzettu.Api.Tests/Fixtures/iphone-24mp.heic', import.meta.url)));
+  await heic.locator('.ring-2 ui-icon[name=image]').waitFor(); // a placeholder, not a broken picture
+  await heic.locator('.ring-2').scrollIntoViewIfNeeded();
+  await shot(owner, 'f3-heic-pending');
+  await heic.getByRole('button', { name: 'Speichern' }).click();
+  await heic.waitFor({ state: 'detached' });
+  const savedHeic = await owner.evaluate((id) => fetch(`/api/wishlists/${id}`).then((r) => r.json()), listId);
+  const imgHeic = savedHeic.wishes[0].images[2];
+  assert(imgHeic, 'the HEIC photo is stored');
+  const sizeHeic = await owner.evaluate(
+    (url) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.src = url; }),
+    imgHeic.url,
+  );
+  assert(sizeHeic[0] === 1600 && sizeHeic[1] === 1200, `HEIC stored at 1600×1200 (${sizeHeic})`);
+  step('upload a HEIC photo the browser cannot read');
 
   // Link preview choice: the switch is there and the choice sticks (no logo to fetch offline).
   await owner.getByRole('button', { name: 'Bearbeiten' }).first().click();

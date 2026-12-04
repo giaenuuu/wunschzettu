@@ -8,6 +8,7 @@ import { LinkCard } from '../../shared/link-card';
 import { hostOf, nameFromUrl, normalizeUrl, previewImageUrl, withBrand } from '../../shared/links';
 import { UiButton } from '../../ui/button';
 import { CropDialogData, CropDialogResult, ImageCropper } from '../../shared/image-cropper';
+import { shrinkImage } from '../../shared/shrink-image';
 import { DIALOG_DATA, DialogRef, Dialogs, UiDialog, UiDialogActions } from '../../ui/dialog';
 import { UiControl, UiField } from '../../ui/field';
 import { UiIcon } from '../../ui/icon';
@@ -189,8 +190,12 @@ interface LinkModel {
                 }
                 @for (p of pending(); track $index) {
                   <div class="relative size-24 overflow-hidden rounded-2xl bg-sunken ring-2 ring-accent/40">
-                    <img [src]="p.kind === 'file' ? p.preview : previewUrl(p.url)" alt="" class="size-full object-cover" />
-                    <button type="button" class="thumb-crop" (click)="cropPending(p)" i18n-aria-label="@@wish.cropImage" aria-label="Bild zuschneiden"><span><ui-icon name="crop" [size]="16" /></span></button>
+                    @if (unreadable().has(p)) {
+                      <span class="grid size-full place-items-center text-ink-muted"><ui-icon name="image" [size]="32" /></span>
+                    } @else {
+                      <img [src]="p.kind === 'file' ? p.preview : previewUrl(p.url)" alt="" class="size-full object-cover" (error)="p.kind === 'file' && markUnreadable(p)" />
+                      <button type="button" class="thumb-crop" (click)="cropPending(p)" i18n-aria-label="@@wish.cropImage" aria-label="Bild zuschneiden"><span><ui-icon name="crop" [size]="16" /></span></button>
+                    }
                     <button type="button" class="thumb-remove" (click)="removePending(p)" i18n-aria-label="@@wish.removeImage" aria-label="Bild entfernen"><span><ui-icon name="close" [size]="16" /></span></button>
                   </div>
                 }
@@ -198,7 +203,7 @@ interface LinkModel {
                   <label
                     class="relative flex size-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-line-strong text-sm font-medium text-ink-muted transition-colors focus-within:border-accent hover:border-accent hover:text-accent"
                   >
-                    <input type="file" accept="image/*" multiple class="absolute inset-0 cursor-pointer opacity-0" (change)="addFiles($event)" />
+                    <input type="file" accept="image/*,.heic,.heif,.avif" multiple class="absolute inset-0 cursor-pointer opacity-0" (change)="addFiles($event)" />
                     <ui-icon name="add_photo_alternate" [size]="26" />
                     <span i18n="@@wish.addImage">Bild</span>
                   </label>
@@ -504,6 +509,13 @@ export class WishDialog {
     this.pending.update((p) => [...p, ...files.map((file): PendingImage => ({ kind: 'file', file, preview: URL.createObjectURL(file) }))]);
   }
 
+  /** Files this browser can't show (HEIC outside Safari): no preview and no cropping, but the server reads them. */
+  protected readonly unreadable = signal<ReadonlySet<PendingImage>>(new Set());
+
+  protected markUnreadable(p: PendingImage) {
+    this.unreadable.update((set) => new Set(set).add(p));
+  }
+
   protected removePending(p: PendingImage) {
     if (p.kind === 'file') URL.revokeObjectURL(p.preview);
     this.pending.update((list) => list.filter((x) => x !== p));
@@ -582,7 +594,7 @@ export class WishDialog {
       try {
         const image =
           p.kind === 'file'
-            ? await firstValueFrom(this.#http.post<WishImage>(`/api/wishes/${saved.id}/images`, fileBody(p.file)))
+            ? await firstValueFrom(this.#http.post<WishImage>(`/api/wishes/${saved.id}/images`, fileBody(await shrinkImage(p.file))))
             : await firstValueFrom(this.#http.post<WishImage>(`/api/wishes/${saved.id}/images/import`, { url: p.url }));
         this.images.update((list) => [...list, image]);
       } catch (e) {

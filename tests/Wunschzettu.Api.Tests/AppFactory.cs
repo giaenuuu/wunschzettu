@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 using Wunschzettu.Api.Data;
 using Wunschzettu.Api.Features.Jobs;
@@ -34,6 +35,7 @@ public sealed partial class AppFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(s =>
         {
             s.AddSingleton<TimeProvider>(Clock);
+            s.AddFakeLogging(); // app.Services.GetFakeLogCollector()
             // Tests never reach the internet: the scraper talks to FakeWeb.
             s.AddHttpClient<PageScraper>().ConfigurePrimaryHttpMessageHandler(() => new FakeWebHandler(Web));
         });

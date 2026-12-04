@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using ImageMagick;
 using Microsoft.Extensions.Options;
 using SkiaSharp;
 using Wunschzettu.Api.Infrastructure;
@@ -5,13 +7,15 @@ using Wunschzettu.Api.Infrastructure;
 namespace Wunschzettu.Api.Features.Images;
 
 /// Uploads become WebP files on disk (§4 WishImage). Re-encoding drops all metadata, including phone GPS.
-public class ImageStore(IOptions<AppOptions> options)
+/// SkiaSharp reads the common formats (JPEG, PNG, WebP, GIF, …); ImageMagick only what phones add: HEIC/HEIF and AVIF.
+public class ImageStore(IOptions<AppOptions> options, ILogger<ImageStore> log)
 {
     const int MaxEdge = 1600;
     const int ThumbEdge = 480;
     const int PreviewEdge = 320;
-    /// A 24 MP photo decodes to ~100 MB; bigger is refused, and the gate keeps parallel decodes from adding up.
-    const long MaxPixels = 24_000_000;
+    /// Enough for 48 MP phone photos (8064x6048). JPEG and WebP decode at a smaller size; anything else needs
+    /// up to ~200 MB, so bigger is refused, and the gate keeps parallel decodes from adding up.
+    const long MaxPixels = 50_000_000;
     static readonly SemaphoreSlim Gate = new(2);
 
     string Dir => options.Value.ImagesDir;
@@ -70,16 +74,94 @@ public class ImageStore(IOptions<AppOptions> options)
         finally { Gate.Release(); }
     }
 
-    static SKBitmap? Decode(Stream input)
+    /// Every refusal is logged: the person only sees "not a supported image", the log says why.
+    SKBitmap? Decode(Stream input)
     {
+        var head = Head(input); // before SkiaSharp, which closes the stream when it can't read it
+        if (HeifFormat(head) is { } heif) return DecodeHeif(input, heif);
+
         using var codec = SKCodec.Create(input);
-        if (codec is null || (long)codec.Info.Width * codec.Info.Height > MaxPixels) return null;
+        if (codec is null)
+        {
+            log.LogWarning("Refused a picture in an unknown format: {Data}", Describe(input, head));
+            return null;
+        }
+        var (format, width, height) = (codec.EncodedFormat, codec.Info.Width, codec.Info.Height);
+        if ((long)width * height > MaxPixels)
+        {
+            log.LogWarning("Refused a {Format} picture of {Width}x{Height}: more than {MaxPixels} pixels", format, width, height, MaxPixels);
+            return null;
+        }
 
         var decoded = DecodeScaled(codec) ?? SKBitmap.Decode(codec);
-        if (decoded is null) return null;
+        if (decoded is null)
+        {
+            log.LogWarning("Could not decode a {Format} picture of {Width}x{Height}", format, width, height);
+            return null;
+        }
         var upright = ApplyOrientation(decoded, codec.EncodedOrigin);
         if (upright != decoded) decoded.Dispose();
         return upright;
+    }
+
+    /// The first bytes, which tell the format. Leaves the stream where it was.
+    static byte[] Head(Stream input)
+    {
+        if (!input.CanSeek) return [];
+        var position = input.Position;
+        var head = new byte[12];
+        var n = input.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        input.Position = position;
+        return head[..n];
+    }
+
+    /// Size and first bytes, readable for the log: HEIC shows as "....ftypheic".
+    static string Describe(Stream input, byte[] head)
+    {
+        var text = new string(head.Select(b => b is >= 0x20 and < 0x7F ? (char)b : '.').ToArray());
+        return input.CanSeek ? $"{input.Length} bytes starting with \"{text}\"" : $"a stream starting with \"{text}\"";
+    }
+
+    /// HEIC/HEIF (iPhones, many Androids) and AVIF are ISO media files: "....ftyp" plus a brand.
+    static MagickFormat? HeifFormat(byte[] head)
+    {
+        if (head.Length < 12 || !head.AsSpan(4, 4).SequenceEqual("ftyp"u8)) return null;
+        return System.Text.Encoding.ASCII.GetString(head, 8, 4) switch
+        {
+            "avif" or "avis" => MagickFormat.Avif,
+            "heic" or "heix" or "hevc" or "hevx" or "heim" or "heis" or "mif1" or "msf1" => MagickFormat.Heic,
+            _ => null,
+        };
+    }
+
+    /// ImageMagick is told the format, so it never guesses one from the data (it could also read SVG, PDF, RAW, …).
+    /// libheif already turns the picture upright (HEIF stores rotation as a property, not just in EXIF).
+    SKBitmap? DecodeHeif(Stream input, MagickFormat format)
+    {
+        var settings = new MagickReadSettings { Format = format };
+        var start = input.Position;
+        try
+        {
+            var info = new MagickImageInfo(input, settings); // the header only
+            if ((long)info.Width * info.Height > MaxPixels)
+            {
+                log.LogWarning("Refused a {Format} picture of {Width}x{Height}: more than {MaxPixels} pixels", format, info.Width, info.Height, MaxPixels);
+                return null;
+            }
+            input.Position = start;
+            using var image = new MagickImage(input, settings);
+            image.Resize(new MagickGeometry(MaxEdge, MaxEdge) { Greater = true }); // only ever smaller
+            using var pixels = image.GetPixelsUnsafe();
+            var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+            var bitmap = new SKBitmap(new SKImageInfo((int)image.Width, (int)image.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+            Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
+            return bitmap;
+        }
+        catch (MagickException e)
+        {
+            log.LogWarning("Could not decode a {Format} picture: {Error}", format, e.Message);
+            return null;
+        }
     }
 
     /// JPEG and WebP can decode straight at a smaller size, which saves most of the memory for big photos.

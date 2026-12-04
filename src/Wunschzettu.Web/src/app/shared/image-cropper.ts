@@ -3,6 +3,7 @@ import { UiButton } from '../ui/button';
 import { DIALOG_DATA, DialogRef, UiDialog, UiDialogActions } from '../ui/dialog';
 import { UiIcon } from '../ui/icon';
 import { SegmentOption, UiSegmented } from '../ui/segmented';
+import { maxImageEdge } from './shrink-image';
 
 export interface CropDialogData {
   /** A URL on this server (or a blob URL) or a file from the device. */
@@ -14,7 +15,6 @@ export type CropDialogResult = Blob | undefined;
 
 type Aspect = '4:3' | '1:1' | '3:4';
 const ratios: Record<Aspect, number> = { '4:3': 4 / 3, '1:1': 1, '3:4': 3 / 4 };
-const maxEdge = 1600;
 const maxZoom = 4;
 
 /**
@@ -260,7 +260,7 @@ export class ImageCropper implements OnDestroy {
     const rect = this.#rect();
     if (!bitmap || !rect) return;
     this.working.set(true);
-    const width = Math.round(Math.min(rect.sw, maxEdge));
+    const width = Math.round(Math.min(rect.sw, maxImageEdge));
     const height = Math.round(width / this.ratio());
     const canvas = document.createElement('canvas');
     canvas.width = width;

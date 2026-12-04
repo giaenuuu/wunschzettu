@@ -149,7 +149,7 @@ public class ReviewRegressionTests(AppFactory app) : IClassFixture<AppFactory>
     public void Huge_images_are_refused_and_big_photos_decode_scaled()
     {
         var store = app.Services.GetRequiredService<ImageStore>();
-        Assert.Null(store.Save(new MemoryStream(Png(7000, 7000))));
+        Assert.Null(store.Save(new MemoryStream(Png(7500, 7000)))); // 52.5 MP: over the 50 MP limit
 
         var saved = store.Save(new MemoryStream(Jpeg(6000, 4000)));
         Assert.NotNull(saved);

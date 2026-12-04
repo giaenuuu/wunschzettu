@@ -6,6 +6,7 @@ export function problemType(error: unknown): string | null {
   const type = (error.error as { type?: string } | null)?.type;
   if (type && !type.startsWith('http')) return type;
   if (error.status === 409) return 'conflict';
+  if (error.status === 413) return 'too-large'; // the server's body limit answers before the endpoint can
   if (error.status === 429) return 'rate-limited';
   if (error.status === 0) return 'offline';
   return null;
