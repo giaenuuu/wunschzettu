@@ -53,6 +53,17 @@ async function signIn(p, who) {
 
 try {
   const owner = await page('owner');
+  // Like iOS with a 24 MP photo: no createImageBitmap. Shrinking and cropping must not depend on it.
+  // Upload sizes are noted here: the browser doesn't report file bodies to Playwright.
+  await owner.addInitScript(() => {
+    window.createImageBitmap = () => Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'));
+    const append = FormData.prototype.append;
+    window.uploadSizes = [];
+    FormData.prototype.append = function (name, value, ...rest) {
+      if (value instanceof Blob) window.uploadSizes.push(value.size);
+      return append.call(this, name, value, ...rest);
+    };
+  });
   await signIn(owner, 'owner');
   await owner.getByRole('button', { name: 'Neue Liste' }).first().click();
   await owner.getByLabel('Titel').fill('Lenas Fest');
@@ -119,8 +130,9 @@ try {
   assert(Math.abs(size2[0] / size2[1] - 4 / 3) < 0.02, `cropped to 4:3 (${size2})`);
   step('crop a saved picture');
 
-  // A 24 MP phone photo (iPhone 15 and newer): more pixels than the server decodes, so the browser shrinks it first.
-  const phoneJpeg = await owner.evaluate(async () => {
+  // A 24 MP phone photo (iPhone 15 and newer), as iOS hands it over: a full-size JPEG, held sideways with an EXIF
+  // rotation. The browser shrinks and turns it before the upload, without createImageBitmap (blocked above, as on iOS).
+  const sideways = await owner.evaluate(async () => {
     const canvas = new OffscreenCanvas(5712, 4284);
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#e85';
@@ -130,19 +142,39 @@ try {
     const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
     return Array.from(new Uint8Array(await blob.arrayBuffer()));
   });
+  // EXIF orientation 6 = turn 90° clockwise: the blue left half ends up on top.
+  const exif = Buffer.from('457869660000' + '4d4d002a00000008' + '0001' + '011200030000000100060000' + '00000000', 'hex');
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, exif.length + 2]), exif]);
+  const phoneJpeg = Buffer.concat([Buffer.from(sideways.slice(0, 2)), app1, Buffer.from(sideways.slice(2))]);
   await owner.getByRole('button', { name: 'Bearbeiten' }).first().click();
   const phone = owner.getByRole('dialog');
-  await phone.locator('input[type=file]').setInputFiles({ name: 'IMG_0001.JPG', mimeType: 'image/jpeg', buffer: Buffer.from(phoneJpeg) });
+  await phone.locator('input[type=file]').setInputFiles({ name: 'IMG_0001.JPG', mimeType: 'image/jpeg', buffer: phoneJpeg });
   await phone.getByRole('button', { name: 'Speichern' }).click();
   await phone.waitFor({ state: 'detached' });
+  const uploadBytes = await owner.evaluate(() => window.uploadSizes.at(-1));
+  // A flat test picture compresses well even at 24 MP, so compare with the original instead of a fixed size.
+  assert(uploadBytes > 0 && uploadBytes < phoneJpeg.length / 4, `the browser shrank the photo before the upload (${uploadBytes} of ${phoneJpeg.length} bytes)`);
   const savedPhone = await owner.evaluate((id) => fetch(`/api/wishlists/${id}`).then((r) => r.json()), listId);
   const imgPhone = savedPhone.wishes[0].images[1];
   assert(imgPhone, 'the phone photo is stored');
-  const sizePhone = await owner.evaluate(
-    (url) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.src = url; }),
+  const phoneLook = await owner.evaluate(
+    (url) =>
+      new Promise((res) => {
+        const i = new Image();
+        i.onload = () => {
+          const c = document.createElement('canvas');
+          [c.width, c.height] = [i.naturalWidth, i.naturalHeight];
+          const ctx = c.getContext('2d');
+          ctx.drawImage(i, 0, 0);
+          const blue = (y) => { const [r, , b] = ctx.getImageData(c.width / 2, y, 1, 1).data; return b > r; };
+          res({ size: [i.naturalWidth, i.naturalHeight], topBlue: blue(10), bottomBlue: blue(c.height - 10) });
+        };
+        i.src = url;
+      }),
     imgPhone.url,
   );
-  assert(sizePhone[0] === 1600 && sizePhone[1] === 1200, `phone photo stored at 1600×1200 (${sizePhone})`);
+  assert(phoneLook.size[0] === 1200 && phoneLook.size[1] === 1600, `phone photo stored upright at 1200×1600 (${phoneLook.size})`);
+  assert(phoneLook.topBlue && !phoneLook.bottomBlue, 'the EXIF rotation is applied (blue half on top)');
   step('upload a 24 MP phone photo');
 
   // The same photo as HEIC, in a browser that can't read HEIC (Chromium): no preview, but the server reads it.

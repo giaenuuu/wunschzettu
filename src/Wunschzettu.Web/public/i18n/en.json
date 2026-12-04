@@ -33,7 +33,7 @@
     "problem.invalidCode": "The code is wrong or has expired. Tap the button in the mail or request a new code.",
     "problem.invalidToken": "This link is invalid, expired or already used.",
     "problem.tooManyImages": "At most 5 pictures per wish.",
-    "problem.tooLarge": "The picture is larger than 10 MB.",
+    "problem.tooLarge": "The picture is too large.",
     "problem.notAnImage": "This file isn't a supported picture.",
     "problem.quota": "Your picture storage is full.",
     "problem.tooManyLists": "You already have the maximum number of lists.",

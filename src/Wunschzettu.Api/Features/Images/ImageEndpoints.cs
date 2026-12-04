@@ -14,7 +14,9 @@ namespace Wunschzettu.Api.Features.Images;
 public static class ImageEndpoints
 {
     const int MaxImagesPerWish = 5;
-    const long MaxUploadBytes = 10 * 1024 * 1024;
+    /// iPhones hand full-size photos to the browser as JPEG (24-48 MP, often over 10 MB). The browser shrinks them first,
+    /// but if it can't (or runs an older version of the app), the photo must still fit.
+    const long MaxUploadBytes = 30 * 1024 * 1024;
 
     public static void MapImageEndpoints(this IEndpointRouteBuilder app)
     {
@@ -72,7 +74,7 @@ public static class ImageEndpoints
         var image = wish?.Images.SingleOrDefault(i => i.Id == imageId);
         if (image is null) return TypedResults.NotFound();
         // The five-pictures limit doesn't apply: the picture only gets another cut.
-        if (file.Length > MaxUploadBytes) return TypedResults.Problem("The image is larger than 10 MB.", statusCode: 413, type: "too-large");
+        if (file.Length > MaxUploadBytes) return TypedResults.Problem("The image is larger than 30 MB.", statusCode: 413, type: "too-large");
         if (await CheckQuotaAsync(user, db, options, ct) is { } problem) return problem;
 
         await using var stream = file.OpenReadStream();
@@ -106,7 +108,7 @@ public static class ImageEndpoints
         if (wish.Images.Count >= MaxImagesPerWish)
             return TypedResults.Problem($"At most {MaxImagesPerWish} images per wish.", statusCode: 409, type: "too-many-images");
         if (length > MaxUploadBytes)
-            return TypedResults.Problem("The image is larger than 10 MB.", statusCode: 413, type: "too-large");
+            return TypedResults.Problem("The image is larger than 30 MB.", statusCode: 413, type: "too-large");
         return null;
     }
 

@@ -3,7 +3,7 @@ import { UiButton } from '../ui/button';
 import { DIALOG_DATA, DialogRef, UiDialog, UiDialogActions } from '../ui/dialog';
 import { UiIcon } from '../ui/icon';
 import { SegmentOption, UiSegmented } from '../ui/segmented';
-import { maxImageEdge } from './shrink-image';
+import { loadImage, maxImageEdge } from './shrink-image';
 
 export interface CropDialogData {
   /** A URL on this server (or a blob URL) or a file from the device. */
@@ -106,7 +106,8 @@ export class ImageCropper implements OnDestroy {
   protected readonly dragging = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  readonly #bitmap = signal<ImageBitmap | null>(null);
+  /** The decoded picture and its size (after the EXIF rotation). */
+  readonly #picture = signal<{ image: HTMLImageElement; width: number; height: number } | null>(null);
   /** Centre of the cut-out, in picture pixels. */
   readonly #center = signal({ x: 0, y: 0 });
   readonly #pointers = new Map<number, { x: number; y: number }>();
@@ -115,13 +116,13 @@ export class ImageCropper implements OnDestroy {
 
   /** Size of the cut-out in picture pixels: the largest frame of the chosen shape, divided by the zoom. */
   readonly #cut = computed(() => {
-    const bitmap = this.#bitmap();
-    if (!bitmap) return null;
+    const picture = this.#picture();
+    if (!picture) return null;
     const r = this.ratio();
-    let w = bitmap.width;
+    let w = picture.width;
     let h = w / r;
-    if (h > bitmap.height) {
-      h = bitmap.height;
+    if (h > picture.height) {
+      h = picture.height;
       w = h * r;
     }
     return { w: w / this.zoom(), h: h / this.zoom() };
@@ -129,12 +130,12 @@ export class ImageCropper implements OnDestroy {
 
   /** The centre, kept inside the picture. */
   readonly #rect = computed(() => {
-    const bitmap = this.#bitmap();
+    const picture = this.#picture();
     const cut = this.#cut();
-    if (!bitmap || !cut) return null;
+    if (!picture || !cut) return null;
     const { x, y } = this.#center();
-    const cx = Math.min(Math.max(x, cut.w / 2), bitmap.width - cut.w / 2);
-    const cy = Math.min(Math.max(y, cut.h / 2), bitmap.height - cut.h / 2);
+    const cx = Math.min(Math.max(x, cut.w / 2), picture.width - cut.w / 2);
+    const cy = Math.min(Math.max(y, cut.h / 2), picture.height - cut.h / 2);
     return { sx: cx - cut.w / 2, sy: cy - cut.h / 2, sw: cut.w, sh: cut.h };
   });
 
@@ -156,17 +157,16 @@ export class ImageCropper implements OnDestroy {
 
   ngOnDestroy() {
     this.#observer?.disconnect();
-    this.#bitmap()?.close();
   }
 
   async #load() {
     try {
       const source = this.data.source;
       const blob = typeof source === 'string' ? await fetch(source).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))) : source;
-      // 'from-image' bakes the phone's EXIF rotation in, so the cut-out matches what people see.
-      const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-      this.#bitmap.set(bitmap);
-      this.#center.set({ x: bitmap.width / 2, y: bitmap.height / 2 });
+      // Drawn with the phone's EXIF rotation applied, so the cut-out matches what people see.
+      const image = await loadImage(blob);
+      this.#picture.set({ image, width: image.naturalWidth, height: image.naturalHeight });
+      this.#center.set({ x: image.naturalWidth / 2, y: image.naturalHeight / 2 });
       this.loaded.set(true);
     } catch {
       this.error.set($localize`:@@crop.failed:Das Bild konnte nicht geladen werden.`);
@@ -175,9 +175,9 @@ export class ImageCropper implements OnDestroy {
 
   #draw() {
     const canvas = this.canvas()?.nativeElement;
-    const bitmap = this.#bitmap();
+    const picture = this.#picture();
     const rect = this.#rect();
-    if (!canvas || !bitmap || !rect) return;
+    if (!canvas || !picture || !rect) return;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
     const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
@@ -186,7 +186,7 @@ export class ImageCropper implements OnDestroy {
       canvas.height = height;
     }
     const ctx = canvas.getContext('2d');
-    ctx?.drawImage(bitmap, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, width, height);
+    ctx?.drawImage(picture.image, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, width, height);
   }
 
   protected setZoom(value: number) {
@@ -256,16 +256,16 @@ export class ImageCropper implements OnDestroy {
   // ---- Result
 
   protected async apply() {
-    const bitmap = this.#bitmap();
+    const picture = this.#picture();
     const rect = this.#rect();
-    if (!bitmap || !rect) return;
+    if (!picture || !rect) return;
     this.working.set(true);
     const width = Math.round(Math.min(rect.sw, maxImageEdge));
     const height = Math.round(width / this.ratio());
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext('2d')?.drawImage(bitmap, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, width, height);
+    canvas.getContext('2d')?.drawImage(picture.image, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, width, height);
     // JPEG: every browser can encode it (Safari can't do WebP); the server converts to WebP anyway.
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
     this.working.set(false);

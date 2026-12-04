@@ -52,7 +52,7 @@ export function problemMessage(error: unknown): string {
     case 'too-many-images':
       return $localize`:@@problem.tooManyImages:Pro Wunsch sind höchstens 5 Bilder möglich.`;
     case 'too-large':
-      return $localize`:@@problem.tooLarge:Das Bild ist grösser als 10 MB.`;
+      return $localize`:@@problem.tooLarge:Das Bild ist zu gross.`;
     case 'not-an-image':
       return $localize`:@@problem.notAnImage:Diese Datei ist kein unterstütztes Bild.`;
     case 'quota-exceeded':

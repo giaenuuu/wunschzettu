@@ -38,7 +38,7 @@
     "problem.invalidCode": "Le code est incorrect ou a expiré. Appuie sur le bouton dans l'e-mail ou demande un nouveau code.",
     "problem.invalidToken": "Ce lien est invalide, a expiré ou a déjà été utilisé.",
     "problem.tooManyImages": "5 images au maximum par souhait.",
-    "problem.tooLarge": "L'image dépasse 10 Mo.",
+    "problem.tooLarge": "L'image est trop lourde.",
     "problem.notAnImage": "Ce fichier n'est pas une image prise en charge.",
     "problem.quota": "Ton espace de stockage pour les images est plein.",
     "problem.tooManyLists": "Tu as déjà atteint le nombre maximal de listes.",

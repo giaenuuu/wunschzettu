@@ -38,7 +38,7 @@
     "problem.invalidCode": "El código es incorrecto o ha caducado. Pulsa el botón del correo o pide un código nuevo.",
     "problem.invalidToken": "Este enlace no es válido, ha caducado o ya se usó.",
     "problem.tooManyImages": "Como máximo 5 imágenes por deseo.",
-    "problem.tooLarge": "La imagen pesa más de 10 MB.",
+    "problem.tooLarge": "La imagen es demasiado grande.",
     "problem.notAnImage": "Este archivo no es una imagen compatible.",
     "problem.quota": "Tu espacio para imágenes está lleno.",
     "problem.tooManyLists": "Ya tienes el número máximo de listas.",

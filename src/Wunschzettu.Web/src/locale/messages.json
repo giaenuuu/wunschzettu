@@ -38,7 +38,7 @@
     "problem.invalidCode": "Der Code stimmt nicht oder ist abgelaufen. Tipp auf den Button in der Mail oder fordere einen neuen Code an.",
     "problem.invalidToken": "Dieser Link ist ungültig, abgelaufen oder wurde schon benutzt.",
     "problem.tooManyImages": "Pro Wunsch sind höchstens 5 Bilder möglich.",
-    "problem.tooLarge": "Das Bild ist grösser als 10 MB.",
+    "problem.tooLarge": "Das Bild ist zu gross.",
     "problem.notAnImage": "Diese Datei ist kein unterstütztes Bild.",
     "problem.quota": "Dein Speicherplatz für Bilder ist aufgebraucht.",
     "problem.tooManyLists": "Du hast schon die maximale Anzahl Listen.",

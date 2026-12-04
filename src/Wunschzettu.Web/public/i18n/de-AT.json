@@ -1,7 +1,7 @@
 {
   "locale": "de-AT",
   "translations": {
-    "problem.tooLarge": "Das Bild ist größer als 10 MB.",
+    "problem.tooLarge": "Das Bild ist zu groß.",
     "dashboard.unconfirmed": "Bitte bestätige deine E-Mail-Adresse – sonst werden deine Reservierungen nach 7 Tagen wieder freigegeben.",
     "landing.o9": "🎅 Nikolo",
     "landing.f2": "Für große Wünsche legen mehrere zusammen – mit Fortschrittsbalken statt Chat-Chaos.",
